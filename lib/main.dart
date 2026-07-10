@@ -67,6 +67,8 @@ class TodoListScreen extends StatefulWidget {
 class _TodoListScreenState extends State<TodoListScreen> {
   final List<TaskItem> _tasks = [];
   final TextEditingController _textController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final FocusNode _textFocusNode = FocusNode();
   bool _loaded = false;
 
   @override
@@ -78,6 +80,8 @@ class _TodoListScreenState extends State<TodoListScreen> {
   @override
   void dispose() {
     _textController.dispose();
+    _scrollController.dispose();
+    _textFocusNode.dispose();
     super.dispose();
   }
 
@@ -118,7 +122,7 @@ class _TodoListScreenState extends State<TodoListScreen> {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
     setState(() {
-      _tasks.add(TaskItem(
+      _tasks.insert(0, TaskItem(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         taskName: trimmed,
       ));
@@ -126,6 +130,23 @@ class _TodoListScreenState extends State<TodoListScreen> {
     });
     _saveTasks();
     _textController.clear();
+    _scrollToTop();
+  }
+
+  void _scrollToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _onFabPressed() {
+    if (_textController.text.trim().isNotEmpty) {
+      _addTask(_textController.text);
+    } else {
+      _textFocusNode.requestFocus();
+    }
   }
 
   void _toggleTask(int index) {
@@ -136,55 +157,84 @@ class _TodoListScreenState extends State<TodoListScreen> {
     _saveTasks();
   }
 
-  void _removeTask(int index) {
-    setState(() => _tasks.removeAt(index));
+  void _deleteTask(int index) {
+    final removed = _tasks.removeAt(index);
+    setState(() {});
+    _saveTasks();
+    _showUndoSnackbar(removed);
+  }
+
+  void _showUndoSnackbar(TaskItem removed) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('"${removed.taskName}" deleted'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            setState(() {
+              _tasks.add(removed);
+              _resort();
+            });
+            _saveTasks();
+            _scrollToTop();
+          },
+        ),
+      ),
+    );
+  }
+
+  void _setPriority(int index, int priority) {
+    setState(() {
+      _tasks[index].priority = priority;
+      _resort();
+    });
     _saveTasks();
   }
 
-  void _showAddDialog() {
-    final ctrl = TextEditingController();
-    showDialog(
+  void _showPriorityPicker(int index) {
+    final task = _tasks[index];
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Task'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'What needs to be done?',
-          ),
-          onSubmitted: (value) {
-            Navigator.of(ctx).pop();
-            _addTask(value);
-          },
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Set Priority', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            _priorityOption(ctx, index, 0, 'None', task.priority == 0, Colors.transparent),
+            _priorityOption(ctx, index, 1, 'Low', task.priority == 1, Colors.green),
+            _priorityOption(ctx, index, 2, 'Medium', task.priority == 2, Colors.amber),
+            _priorityOption(ctx, index, 3, 'High', task.priority == 3, Colors.red),
+            const SizedBox(height: 8),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _addTask(ctrl.text);
-            },
-            child: const Text('Add'),
-          ),
-        ],
       ),
+    );
+  }
+
+  Widget _priorityOption(BuildContext ctx, int index, int value, String label, bool selected, Color color) {
+    return ListTile(
+      leading: Icon(
+        value == 0 ? Icons.block : Icons.flag,
+        color: color != Colors.transparent ? color : null,
+      ),
+      title: Text(label),
+      trailing: selected ? const Icon(Icons.check) : null,
+      onTap: () {
+        Navigator.of(ctx).pop();
+        _setPriority(index, value);
+      },
     );
   }
 
   Color _priorityColor(int priority) {
     switch (priority) {
-      case 1:
-        return Colors.green;
-      case 2:
-        return Colors.amber;
-      case 3:
-        return Colors.red;
-      default:
-        return Colors.transparent;
+      case 1: return Colors.green;
+      case 2: return Colors.amber;
+      case 3: return Colors.red;
+      default: return Colors.transparent;
     }
   }
 
@@ -251,6 +301,7 @@ class _TodoListScreenState extends State<TodoListScreen> {
                 Expanded(
                   child: TextField(
                     controller: _textController,
+                    focusNode: _textFocusNode,
                     decoration: InputDecoration(
                       hintText: 'What needs to be done?',
                       filled: true,
@@ -258,10 +309,7 @@ class _TodoListScreenState extends State<TodoListScreen> {
                         borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide.none,
                       ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 14,
-                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     ),
                     textInputAction: TextInputAction.done,
                     onSubmitted: (value) => _addTask(value),
@@ -298,42 +346,65 @@ class _TodoListScreenState extends State<TodoListScreen> {
                     ),
                   )
                 : ListView.builder(
+                    controller: _scrollController,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     itemCount: _tasks.length,
                     itemBuilder: (context, index) {
                       final task = _tasks[index];
-                      return Card(
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => _toggleTask(index),
-                          onLongPress: () => _removeTask(index),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: [
-                                _buildCheckIndicator(task.isCompleted),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    task.taskName,
-                                    style: theme.textTheme.bodyLarge?.copyWith(
-                                      decoration: task.isCompleted
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      color: task.isCompleted
-                                          ? theme.colorScheme.onSurfaceVariant
-                                          : theme.colorScheme.onSurface,
+                      return Dismissible(
+                        key: ValueKey(task.id),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 20),
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.error,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.delete_outline, color: Colors.white),
+                        ),
+                        onDismissed: (_) => _deleteTask(index),
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 200),
+                          opacity: task.isCompleted ? 0.7 : 1.0,
+                          child: Card(
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => _toggleTask(index),
+                              onLongPress: () => _deleteTask(index),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                child: Row(
+                                  children: [
+                                    GestureDetector(
+                                      onLongPress: () => _showPriorityPicker(index),
+                                      child: _buildCheckIndicator(task.isCompleted),
                                     ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        task.taskName,
+                                        style: theme.textTheme.bodyLarge?.copyWith(
+                                          decoration: task.isCompleted
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                          color: task.isCompleted
+                                              ? theme.colorScheme.onSurfaceVariant
+                                              : theme.colorScheme.onSurface,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    GestureDetector(
+                                      onTap: () => _showPriorityPicker(index),
+                                      child: _buildPriorityBadge(task.priority),
+                                    ),
+                                  ],
                                 ),
-                                _buildPriorityBadge(task.priority),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -344,7 +415,7 @@ class _TodoListScreenState extends State<TodoListScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _showAddDialog,
+        onPressed: _onFabPressed,
         child: const Icon(Icons.add),
       ),
     );
