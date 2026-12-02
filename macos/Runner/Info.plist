@@ -28,5 +28,9 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kind Tasks uses the microphone to turn spoken notes into text.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Kind Tasks uses speech recognition to transcribe your voice notes on this device.</string>
 </dict>
 </plist>
