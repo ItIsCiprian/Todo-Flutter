@@ -2,7 +2,9 @@
 
 A todo and note app redesigned around dyslexia, ADHD and low-overwhelming
 interfaces. It grew out of the original Flutter todo app; existing tasks are
-preserved automatically.
+preserved automatically. It now borrows the best of Todoist (natural-language
+capture, dates, recurrence, subtasks) and Obsidian (Markdown notes, `[[links]]`,
+backlinks, daily notes) and adds local AI through Ollama.
 
 ## What changed
 
@@ -55,8 +57,42 @@ button is simply hidden; typing still works everywhere.
   "Distraction-free by default" hides extra controls entirely.
 - **Formatting tools stay hidden** unless you switch them on in Settings.
 
-### 6. Export & sharing
-- Copy as Markdown, share as text, or export a clean PDF.
+### 6. Todoist-style structure
+- **Natural-language capture** — "Call mum tomorrow #family urgent" becomes a
+  task with a due date, tag and priority as you type.
+- **Due dates** with Today/Tomorrow labels and gentle overdue highlighting.
+- **Recurring tasks** — daily, weekly, monthly or yearly. Completing one adds
+  the next automatically.
+- **Subtasks / steps** — break a big task into small checkboxes (progress shown
+  on the card).
+- The detail screen keeps all of this behind a "More" switch so it never
+  overwhelms the simple capture flow.
+
+### 7. Obsidian-style notes
+- **Markdown notes** with a plain preview (headings, bullets, checkboxes, bold,
+  `[[wikilinks]]`) that keeps your dyslexia-friendly font and spacing.
+- **Backlinks** — see which notes point to the one you are reading.
+- **Connections view** — a calm, list-based alternative to a busy graph view.
+- **Daily notes view** — notes and tasks grouped by the day they were created.
+- **Copy notes for Obsidian** — exports Markdown with wikilinks intact, ready
+  to drop into a vault.
+
+### 8. Local AI (Ollama)
+- Runs on **your own machine** through `http://127.0.0.1:11434` with
+  `qwen3.8:27b` by default (change both in Settings).
+- **AI capture** — a sentence becomes structured title, tags, priority and due
+  date.
+- **What did I mean?** — gently expands a short note without inventing facts.
+- **Shorten** and **suggest tags** for long or messy notes.
+- **Split with AI** — turns a task into small steps.
+- **Ask AI** — questions answered against your own tasks, in short kind
+  sentences.
+- If Ollama is off, busy or slow, every feature falls back to simple offline
+  rules; the app never blocks.
+
+### 9. Export & sharing
+- Copy as Markdown, copy notes for Obsidian, share as text, or export a clean
+  PDF (now including dates, steps and tags).
 - Everything exports in the same readable structure, so notes stay usable in
   other tools.
 
@@ -66,16 +102,21 @@ button is simply hidden; typing still works everywhere.
 lib/
   main.dart                         App entry / theme
   models/
-    task.dart                       Task + tags, dates, notes (backward compatible)
-    accessibility_settings.dart     All reading/focus preferences
+    task.dart                       Tasks/notes + dates, recurrence, steps
+    subtask.dart                    Checklist items
+    accessibility_settings.dart     Reading, focus and AI preferences
   services/
     storage.dart                    SharedPreferences storage
     speech_service.dart             Speech-to-text + text-to-speech
     text_utils.dart                 Cleanup, tags, search, summaries
-    export_service.dart             Markdown / plain text / PDF / share
+    markdown_service.dart           [[links]], backlinks, quick parsing
+    ai_service.dart                 Local Ollama client with offline fallback
+    export_service.dart             Markdown / Obsidian / PDF / share
   screens/
-    todo_screen.dart                Home: capture, list, timeline, topics, dump
-    settings_screen.dart            Reading, voice and focus settings
+    todo_screen.dart                Home: capture, list, timeline, topics, notes,
+                                    connections, daily, dump
+    task_detail_screen.dart         Dates, steps, tags, Markdown, AI actions
+    settings_screen.dart            Reading, voice, focus and AI settings
     focus_screen.dart               Distraction-free writing + timer
   widgets/
     readable_text.dart              Preference-aware text + word highlighting
@@ -86,7 +127,8 @@ test/                               Unit + widget tests
 ## Verification
 
 - `flutter analyze` — clean.
-- `flutter test` — 5 tests pass.
+- `flutter test` — 8 tests pass (including new fields, natural-language
+  capture, wikilinks/backlinks and recurrence).
 - `flutter build web` and `flutter build apk --debug` — pass.
 - macOS build requires Xcode command-line tools (`xcodebuild`), which were not
   available in the environment where these changes were made.

@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import '../models/task.dart';
+import 'markdown_service.dart';
 
 /// Clean exports that keep the notes readable in any other tool.
 class ExportService {
@@ -14,10 +15,14 @@ class ExportService {
     for (final task in tasks) {
       final mark = task.isCompleted ? 'x' : ' ';
       buffer.writeln('- [$mark] ${task.taskName}');
-      if (task.notes.trim().isNotEmpty) {
-        for (final line in task.notes.trim().split(RegExp(r'\r?\n'))) {
+      if (task.dueDate != null) buffer.writeln('  Due: ${task.dueLabel}');
+      if (task.body.trim().isNotEmpty) {
+        for (final line in task.body.trim().split(RegExp(r'\r?\n'))) {
           buffer.writeln('  $line');
         }
+      }
+      for (final step in task.subtasks) {
+        buffer.writeln('  - [${step.done ? 'x' : ' '}] ${step.title}');
       }
       if (task.tags.isNotEmpty) {
         buffer.writeln('  Tags: ${task.tags.map((t) => '#$t').join(' ')}');
@@ -26,11 +31,24 @@ class ExportService {
     return buffer.toString();
   }
 
+  /// A single Markdown document of all notes — drops straight into Obsidian.
+  static String toVaultMarkdown(List<TaskItem> tasks) {
+    final notes = tasks.where((t) => t.isNote || t.body.trim().isNotEmpty).toList();
+    if (notes.isEmpty) return '# Notes\n';
+    return notes
+        .map((t) => MarkdownService.noteToMarkdown(t))
+        .join('\n---\n\n');
+  }
+
   static String toPlainText(List<TaskItem> tasks) {
     final buffer = StringBuffer('My Tasks\n========\n\n');
     for (final task in tasks) {
       buffer.writeln('${task.isCompleted ? '[done]' : '[ ]'} ${task.taskName}');
-      if (task.notes.trim().isNotEmpty) buffer.writeln('    ${task.notes.trim()}');
+      if (task.dueDate != null) buffer.writeln('    due: ${task.dueLabel}');
+      if (task.body.trim().isNotEmpty) buffer.writeln('    ${task.body.trim()}');
+      for (final step in task.subtasks) {
+        buffer.writeln('    ${step.done ? '[x]' : '[ ]'} ${step.title}');
+      }
       if (task.tags.isNotEmpty) buffer.writeln('    tags: ${task.tags.join(', ')}');
       buffer.writeln();
     }

@@ -23,11 +23,22 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late A11ySettings _s;
+  late final TextEditingController _endpoint;
+  late final TextEditingController _model;
 
   @override
   void initState() {
     super.initState();
     _s = widget.settings.copy();
+    _endpoint = TextEditingController(text: _s.aiEndpoint);
+    _model = TextEditingController(text: _s.aiModel);
+  }
+
+  @override
+  void dispose() {
+    _endpoint.dispose();
+    _model.dispose();
+    super.dispose();
   }
 
   void _update(A11ySettings next) {
@@ -221,6 +232,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => _set((s) => s.showFormatting = v),
             onBg: onBg,
             muted: muted,
+          ),
+          const SizedBox(height: 8),
+          _section('Local AI (Ollama)', onBg, accent),
+          _switch(
+            label: 'Use AI features',
+            subtitle: 'Runs on your own machine — nothing leaves it',
+            value: _s.aiEnabled,
+            onChanged: (v) => _set((s) => s.aiEnabled = v),
+            onBg: onBg,
+            muted: muted,
+          ),
+          _switch(
+            label: 'Smart capture',
+            subtitle: 'Understands "tomorrow", "#home", "urgent" as you type',
+            value: _s.aiSmartCapture,
+            onChanged: (v) => _set((s) => s.aiSmartCapture = v),
+            onBg: onBg,
+            muted: muted,
+          ),
+          _switch(
+            label: 'AI tag suggestions',
+            value: _s.aiAutoTags,
+            onChanged: (v) => _set((s) => s.aiAutoTags = v),
+            onBg: onBg,
+            muted: muted,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: ReadableText(
+              text: 'Ollama address',
+              settings: _s,
+              color: onBg,
+              maxLines: 1,
+            ),
+            subtitle: TextField(
+              onChanged: (v) => _set((s) => s.aiEndpoint = v),
+              controller: _endpoint,
+              style: ReadableText.baseStyle(_s).copyWith(color: onBg, fontSize: 13),
+              decoration: const InputDecoration(isDense: true),
+            ),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: ReadableText(
+              text: 'Model',
+              settings: _s,
+              color: onBg,
+              maxLines: 1,
+            ),
+            subtitle: TextField(
+              onChanged: (v) => _set((s) => s.aiModel = v),
+              controller: _model,
+              style: ReadableText.baseStyle(_s).copyWith(color: onBg, fontSize: 13),
+              decoration: const InputDecoration(isDense: true),
+            ),
           ),
           const SizedBox(height: 24),
           ReadableText(

@@ -3,15 +3,18 @@ import 'package:flutter/services.dart';
 
 import '../models/accessibility_settings.dart';
 import '../models/task.dart';
+import '../services/ai_service.dart';
 import '../services/export_service.dart';
+import '../services/markdown_service.dart';
 import '../services/speech_service.dart';
 import '../services/storage.dart';
 import '../services/text_utils.dart';
 import '../widgets/readable_text.dart';
 import 'focus_screen.dart';
 import 'settings_screen.dart';
+import 'task_detail_screen.dart';
 
-enum _View { list, timeline, topics, dump }
+enum _View { list, timeline, topics, dump, notes, connections, daily }
 enum _Filter { all, open, done }
 
 class TodoScreen extends StatefulWidget {
@@ -32,6 +35,8 @@ class _TodoScreenState extends State<TodoScreen> {
   List<String> _brainDump = [];
   A11ySettings _settings = A11ySettings();
   final SpeechService _speech = SpeechService();
+  AiService _ai = AiService();
+  bool _aiAvailable = false;
 
   bool _loaded = false;
   _View _view = _View.list;
@@ -54,6 +59,8 @@ class _TodoScreenState extends State<TodoScreen> {
       tasks = await _storage.loadTasks();
       _settings = await _storage.loadSettings();
       dump = await _storage.loadBrainDump();
+      _ai = AiService(endpoint: _settings.aiEndpoint, model: _settings.aiModel);
+      if (_settings.aiEnabled) _aiAvailable = await _ai.isAvailable();
     } catch (_) {
       // Storage may be unavailable; the app still works in memory.
     }
@@ -79,6 +86,14 @@ class _TodoScreenState extends State<TodoScreen> {
   void _updateSettings(A11ySettings next) {
     setState(() => _settings = next);
     _storage.saveSettings(next);
+    _ai = AiService(endpoint: next.aiEndpoint, model: next.aiModel);
+    if (next.aiEnabled) {
+      _ai.isAvailable().then((ok) {
+        if (mounted) setState(() => _aiAvailable = ok);
+      });
+    } else {
+      _aiAvailable = false;
+    }
   }
 
   void _addTask(String raw) {
@@ -88,11 +103,23 @@ class _TodoScreenState extends State<TodoScreen> {
     if (_settings.cleanFillerWords && _speech.transcript.value.isNotEmpty) {
       title = TextUtils.cleanTranscript(title);
     }
-    final tags = _settings.suggestTags ? TextUtils.suggestTags(title) : <String>[];
+
+    // Todoist-like natural language: "Call mum tomorrow #family urgent".
+    final parsed = MarkdownService.parseQuickCapture(title);
+    final cleanTitle = (parsed['title'] as String).trim();
+    if (cleanTitle.isEmpty) return;
+    final explicitTags = List<String>.from(parsed['tags'] as List<String>);
+    final tags = explicitTags.isNotEmpty
+        ? explicitTags
+        : (_settings.suggestTags ? TextUtils.suggestTags(cleanTitle) : <String>[]);
+    final due = parsed['due'] != null
+        ? DateTime.tryParse(parsed['due'] as String)
+        : null;
+    final priority = parsed['priority'] as int;
 
     if (_view == _View.dump) {
       setState(() {
-        _brainDump.add(title);
+        _brainDump.add(cleanTitle);
       });
       _storage.saveBrainDump(_brainDump);
     } else {
@@ -101,8 +128,11 @@ class _TodoScreenState extends State<TodoScreen> {
           0,
           TaskItem(
             id: DateTime.now().microsecondsSinceEpoch.toString(),
-            taskName: title,
+            taskName: cleanTitle,
             tags: tags,
+            dueDate: due,
+            priority: priority,
+            isNote: _view == _View.notes || _view == _View.daily,
           ),
         );
         _sort();
@@ -151,11 +181,19 @@ class _TodoScreenState extends State<TodoScreen> {
   }
 
   void _toggleTask(int index) {
+    final task = _tasks[index];
+    final nowCompleting = !task.isCompleted;
+    final next = nowCompleting ? task.nextOccurrence() : null;
     setState(() {
-      _tasks[index].isCompleted = !_tasks[index].isCompleted;
+      task.isCompleted = nowCompleting;
+      task.completedAt = nowCompleting ? DateTime.now() : null;
+      if (next != null) _tasks.insert(0, next);
       _sort();
     });
     _saveTasks();
+    if (next != null) {
+      _showMessage('Done — next ${task.recurrence} one added');
+    }
   }
 
   void _deleteTask(int index) {
@@ -276,6 +314,176 @@ class _TodoScreenState extends State<TodoScreen> {
     return result;
   }
 
+  Future<void> _openDetail(TaskItem? task) async {
+    final saved = await Navigator.of(context).push<TaskItem>(
+      MaterialPageRoute(
+        builder: (_) => TaskDetailScreen(
+          settings: _settings,
+          ai: _ai,
+          task: task,
+          allTasks: _tasks,
+          onSave: (item) {
+            final index = _tasks.indexWhere((t) => t.id == item.id);
+            if (index >= 0) {
+              setState(() => _tasks[index] = item);
+            } else {
+              setState(() => _tasks.insert(0, item));
+            }
+            _sort();
+            _saveTasks();
+          },
+          onDelete: task == null
+              ? null
+              : (item) {
+                  setState(() => _tasks.removeWhere((t) => t.id == item.id));
+                  _saveTasks();
+                },
+        ),
+      ),
+    );
+    if (saved != null && mounted) setState(() {});
+  }
+
+  /// AI quick capture: a sentence in, a structured task out.
+  Future<void> _aiCapture() async {
+    final controller = TextEditingController();
+    Map<String, dynamic>? parsed;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('AI capture'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Call mum tomorrow #family urgent',
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (parsed != null)
+                Text(
+                  '${parsed!['title']}\n'
+                  '${parsed!['due'] != null ? 'Due: ${parsed!['due'].toString().substring(0, 10)}' : 'No date'}  '
+                  '· priority ${parsed!['priority']}  · ${parsed!['tags']}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              if (busy) const Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              ),
+              if (!_aiAvailable)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Ollama is off — using simple text parsing instead.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDialog(() => busy = true);
+                      parsed = _aiAvailable
+                          ? await _ai.parseCapture(controller.text.trim())
+                          : MarkdownService.parseQuickCapture(controller.text.trim());
+                      if (ctx.mounted) setDialog(() => busy = false);
+                    },
+              child: const Text('Parse'),
+            ),
+            FilledButton(
+              onPressed: parsed == null
+                  ? null
+                  : () {
+                      final title = parsed!['title'].toString();
+                      final tags = List<String>.from(parsed!['tags'] as List);
+                      final due = parsed!['due'] != null
+                          ? DateTime.tryParse(parsed!['due'].toString())
+                          : null;
+                      Navigator.pop(ctx);
+                      setState(() {
+                        _tasks.insert(
+                          0,
+                          TaskItem(
+                            id: DateTime.now().microsecondsSinceEpoch.toString(),
+                            taskName: title,
+                            tags: tags,
+                            priority: parsed!['priority'] as int,
+                            dueDate: due,
+                          ),
+                        );
+                        _sort();
+                      });
+                      _saveTasks();
+                      _showMessage('Task added');
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _askAi() async {
+    final controller = TextEditingController();
+    final question = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ask about your tasks'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(hintText: 'What should I do next?'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Ask'),
+          ),
+        ],
+      ),
+    );
+    if (question == null || question.isEmpty) return;
+    _showMessage(_aiAvailable ? 'Thinking…' : 'Ollama is off');
+    final answer = _aiAvailable ? await _ai.ask(question, _tasks) : null;
+    if (answer != null && mounted) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Answer'),
+          content: SingleChildScrollView(
+            child: ReadableText(
+              text: answer,
+              settings: _settings,
+              color: Color(_settings.palette.colors.onSurface),
+              maxLines: 40,
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   void _structureDump() {
     if (_brainDump.isEmpty) return;
     final all = _brainDump.join('\n');
@@ -305,7 +513,12 @@ class _TodoScreenState extends State<TodoScreen> {
   }
 
   List<TaskItem> get _visibleTasks {
-    var list = _tasks.where((t) => !t.isBrainDump).toList();
+    var list = _tasks.where((t) {
+      if (t.isBrainDump) return false;
+      if (_view == _View.notes) return t.isNote;
+      if (_view == _View.daily) return true;
+      return !t.isNote;
+    }).toList();
     if (_filter == _Filter.open) list = list.where((t) => !t.isCompleted).toList();
     if (_filter == _Filter.done) list = list.where((t) => t.isCompleted).toList();
     if (_tagFilter != null) {
@@ -344,6 +557,18 @@ class _TodoScreenState extends State<TodoScreen> {
                 Clipboard.setData(ClipboardData(text: ExportService.toMarkdown(_tasks)));
                 Navigator.pop(ctx);
                 _showMessage('Markdown copied');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.book_outlined),
+              title: const Text('Copy notes for Obsidian'),
+              subtitle: const Text('Markdown with [[links]] kept intact'),
+              onTap: () {
+                Clipboard.setData(
+                  ClipboardData(text: ExportService.toVaultMarkdown(_tasks)),
+                );
+                Navigator.pop(ctx);
+                _showMessage('Notes copied as Markdown');
               },
             ),
             ListTile(
@@ -441,12 +666,22 @@ class _TodoScreenState extends State<TodoScreen> {
             tooltip: 'Change view',
             onSelected: (v) => setState(() => _view = v),
             itemBuilder: (_) => const [
-              PopupMenuItem(value: _View.list, child: Text('List')),
+              PopupMenuItem(value: _View.list, child: Text('Tasks (list)')),
               PopupMenuItem(value: _View.timeline, child: Text('Timeline (by day)')),
               PopupMenuItem(value: _View.topics, child: Text('Topics (by tag)')),
+              PopupMenuItem(value: _View.daily, child: Text('Daily notes')),
+              PopupMenuItem(value: _View.notes, child: Text('Notes & Markdown')),
+              PopupMenuItem(value: _View.connections, child: Text('Connections')),
               PopupMenuItem(value: _View.dump, child: Text('Brain dump')),
             ],
           ),
+          if (s.aiEnabled)
+            IconButton(
+              icon: const Icon(Icons.auto_awesome_outlined),
+              tooltip: 'Ask AI about your tasks',
+              color: accent,
+              onPressed: _askAi,
+            ),
           IconButton(
             icon: const Icon(Icons.timer_outlined),
             tooltip: 'Focus timer',
@@ -507,6 +742,13 @@ class _TodoScreenState extends State<TodoScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (s.aiEnabled)
+                  IconButton.filledTonal(
+                    onPressed: _aiCapture,
+                    icon: const Icon(Icons.auto_awesome),
+                    tooltip: 'AI capture (understands dates and tags)',
+                    style: IconButton.styleFrom(backgroundColor: surface),
+                  ),
                 if (_speech.canListen)
                   ValueListenableBuilder<bool>(
                     valueListenable: _speech.listening,
@@ -692,7 +934,181 @@ class _TodoScreenState extends State<TodoScreen> {
         return _topics(surface, onSurface, muted, border, accent);
       case _View.dump:
         return _brainDumpView(surface, onSurface, muted, border, accent);
+      case _View.notes:
+        return _notesView(surface, onSurface, muted, border, accent);
+      case _View.connections:
+        return _connectionsView(surface, onSurface, muted, border, accent);
+      case _View.daily:
+        return _dailyView(surface, onSurface, muted, border, accent);
     }
+  }
+
+  Widget _notesView(
+    Color surface,
+    Color onSurface,
+    Color muted,
+    Color border,
+    Color accent,
+  ) {
+    final notes = _visibleTasks;
+    if (notes.isEmpty) {
+      return _emptyMessage(
+        'Notes live here. Write with Markdown and link notes with [[Name]].',
+        muted,
+      );
+    }
+    return ListView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      itemCount: notes.length,
+      itemBuilder: (context, index) {
+        final note = notes[index];
+        return Card(
+          color: surface,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: ListTile(
+            title: ReadableText(
+              text: note.taskName,
+              settings: _settings,
+              color: onSurface,
+              maxLines: 2,
+            ),
+            subtitle: ReadableText(
+              text: TextUtils.shortSummary(note.body),
+              settings: _settings,
+              color: muted,
+              maxLines: 2,
+              style: const TextStyle(fontSize: 13),
+            ),
+            onTap: () => _openDetail(note),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _connectionsView(
+    Color surface,
+    Color onSurface,
+    Color muted,
+    Color border,
+    Color accent,
+  ) {
+    final linked = _tasks
+        .where((t) => MarkdownService.linksIn('${t.taskName} ${t.body}').isNotEmpty)
+        .toList();
+    if (linked.isEmpty) {
+      return _emptyMessage(
+        'No links yet. Type [[Another note]] inside a note to connect them.',
+        muted,
+      );
+    }
+    return ListView(
+      controller: _scrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      children: linked.map((task) {
+        final links = MarkdownService.linksIn('${task.taskName} ${task.body}');
+        final back = MarkdownService.backlinksTo(task.taskName, _tasks);
+        return Card(
+          color: surface,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ReadableText(
+                  text: task.taskName,
+                  settings: _settings,
+                  color: onSurface,
+                  maxLines: 2,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                ReadableText(
+                  text: 'Links to: ${links.join(', ')}',
+                  settings: _settings,
+                  color: accent,
+                  maxLines: 3,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                if (back.isNotEmpty)
+                  ReadableText(
+                    text: 'Linked from ${back.length} note(s)',
+                    settings: _settings,
+                    color: muted,
+                    maxLines: 1,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _dailyView(
+    Color surface,
+    Color onSurface,
+    Color muted,
+    Color border,
+    Color accent,
+  ) {
+    final items = _visibleTasks;
+    if (items.isEmpty) {
+      return _emptyMessage('Nothing written yet today.', muted);
+    }
+    final groups = <String, List<TaskItem>>{};
+    for (final item in items) {
+      groups.putIfAbsent(item.dateLabel, () => []).add(item);
+    }
+    return ListView(
+      controller: _scrollController,
+      children: groups.entries
+          .map(
+            (entry) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: ReadableText(
+                    text: entry.key,
+                    settings: _settings,
+                    color: accent,
+                    maxLines: 1,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                ...entry.value.map(
+                  (item) => Card(
+                    color: surface,
+                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    child: ListTile(
+                      title: ReadableText(
+                        text: item.taskName,
+                        settings: _settings,
+                        color: onSurface,
+                        maxLines: 2,
+                      ),
+                      subtitle: item.body.trim().isEmpty
+                          ? null
+                          : ReadableText(
+                              text: TextUtils.shortSummary(item.body),
+                              settings: _settings,
+                              color: muted,
+                              maxLines: 2,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                      onTap: () => _openDetail(item),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+          .toList(),
+    );
   }
 
   Widget _taskList(
@@ -805,6 +1221,12 @@ class _TodoScreenState extends State<TodoScreen> {
                     ),
                   ),
                   IconButton(
+                    icon: const Icon(Icons.open_in_full_outlined),
+                    color: accent,
+                    tooltip: 'Open details',
+                    onPressed: () => _openDetail(task),
+                  ),
+                  IconButton(
                     icon: Icon(
                       speaking ? Icons.stop_circle : Icons.volume_up_outlined,
                     ),
@@ -823,6 +1245,43 @@ class _TodoScreenState extends State<TodoScreen> {
                     ),
                 ],
               ),
+              if (task.dueDate != null || task.subtasks.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 34, top: 2),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      if (task.dueDate != null)
+                        Chip(
+                          avatar: Icon(
+                            Icons.event,
+                            size: 14,
+                            color: task.isOverdue ? Colors.red : accent,
+                          ),
+                          label: ReadableText(
+                            text: task.dueLabel,
+                            settings: _settings,
+                            color: task.isOverdue ? Colors.red : muted,
+                            maxLines: 1,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      if (task.subtasks.isNotEmpty)
+                        Chip(
+                          avatar: const Icon(Icons.checklist, size: 14),
+                          label: ReadableText(
+                            text: '${task.doneSubtasks}/${task.subtasks.length} steps',
+                            settings: _settings,
+                            color: muted,
+                            maxLines: 1,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                ),
               if (task.notes.trim().isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(left: 34, top: 4),

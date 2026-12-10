@@ -16,6 +16,11 @@ class A11ySettings {
   bool focusMode;
   bool showFormatting;
   bool highContrast;
+  bool aiEnabled;
+  String aiEndpoint;
+  String aiModel;
+  bool aiSmartCapture;
+  bool aiAutoTags;
 
   A11ySettings({
     this.fontFamily = 'OpenDyslexic',
@@ -31,6 +36,11 @@ class A11ySettings {
     this.focusMode = false,
     this.showFormatting = false,
     this.highContrast = false,
+    this.aiEnabled = true,
+    this.aiEndpoint = 'http://127.0.0.1:11434',
+    this.aiModel = 'qwen3.8:27b',
+    this.aiSmartCapture = true,
+    this.aiAutoTags = true,
   });
 
   A11ySettings copy() => A11ySettings(
@@ -47,6 +57,11 @@ class A11ySettings {
         focusMode: focusMode,
         showFormatting: showFormatting,
         highContrast: highContrast,
+        aiEnabled: aiEnabled,
+        aiEndpoint: aiEndpoint,
+        aiModel: aiModel,
+        aiSmartCapture: aiSmartCapture,
+        aiAutoTags: aiAutoTags,
       );
 
   Map<String, dynamic> toJson() => {
@@ -63,6 +78,11 @@ class A11ySettings {
         'focusMode': focusMode,
         'showFormatting': showFormatting,
         'highContrast': highContrast,
+        'aiEnabled': aiEnabled,
+        'aiEndpoint': aiEndpoint,
+        'aiModel': aiModel,
+        'aiSmartCapture': aiSmartCapture,
+        'aiAutoTags': aiAutoTags,
       };
 
   factory A11ySettings.fromJson(Map<String, dynamic> json) => A11ySettings(
@@ -79,6 +99,11 @@ class A11ySettings {
         focusMode: json['focusMode'] as bool? ?? false,
         showFormatting: json['showFormatting'] as bool? ?? false,
         highContrast: json['highContrast'] as bool? ?? false,
+        aiEnabled: json['aiEnabled'] as bool? ?? true,
+        aiEndpoint: json['aiEndpoint'] as String? ?? 'http://127.0.0.1:11434',
+        aiModel: json['aiModel'] as String? ?? 'qwen3.8:27b',
+        aiSmartCapture: json['aiSmartCapture'] as bool? ?? true,
+        aiAutoTags: json['aiAutoTags'] as bool? ?? true,
       );
 
   static A11ySettings fromRaw(String raw) =>
