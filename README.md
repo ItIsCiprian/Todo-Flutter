@@ -1,10 +1,12 @@
 # Kind Tasks
 
-A todo and note app redesigned around dyslexia, ADHD and low-overwhelming
-interfaces. It grew out of the original Flutter todo app; existing tasks are
-preserved automatically. It now borrows the best of Todoist (natural-language
-capture, dates, recurrence, subtasks) and Obsidian (Markdown notes, `[[links]]`,
-backlinks, daily notes) and adds local AI through Ollama.
+## Make starting easier. Keep the rest out of your way.
+
+Kind Tasks is a calmer place to catch what is on your mind, see one useful next
+step, and work at a pace that feels right. Tasks, notes, voice capture, focus
+tools and reading comfort live together without making you choose a system
+before you can begin. It grew out of the original Flutter todo app; existing
+tasks are preserved automatically.
 
 ## What changed
 
@@ -24,10 +26,13 @@ button is simply hidden; typing still works everywhere.
 - **OpenDyslexic is the default font**, bundled with the app (SIL Open Font
   License, see `assets/fonts/OFL.txt`).
 - **Adjustable text size, letter spacing and line height** in Settings.
-- **Four backgrounds** — Cream, Soft gray, Dark and System.
-- **Word-level highlighting** — while a note is read aloud, the current word is
-  highlighted in place.
-- **Read-aloud button** on every note, at your chosen speed.
+- **Quick reading profiles** for Comfort, More space and Low glare, with every
+  setting still available for fine tuning.
+- **Four backgrounds**: Cream, Soft gray, Dark and System.
+- **Comfortable reader** for tasks and notes, with adjustable read-aloud speed,
+  spoken-word highlighting and a movable reading ruler.
+- **Colorized syllables** highlight alternating syllable groups while you read.
+- **High contrast text** follows the selected light or dark reading background.
 
 ### 3. ADHD-friendly structure
 - **Zero-decision capture** — type or dictate, hit Add. Tags are suggested for
@@ -50,6 +55,11 @@ button is simply hidden; typing still works everywhere.
   offline; no cloud AI).
 
 ### 5. Focus & overwhelm reduction
+- **Scan a page** from the camera or photo library, correct recognized text,
+  read it in the comfortable reader, or save it as a note.
+- **One next step** gets the most relevant open task out of the pile, with a
+  gentle prompt to split it into smaller steps.
+- **At-a-glance progress** shows how many actionable tasks are still open.
 - **Distraction-free Focus screen** — one text box, a read-aloud button and a
   timer. Nothing else.
 - **Focus timer** with 5 / 15 / 25 minute presets, pause and reset.
@@ -113,6 +123,8 @@ lib/
     ai_service.dart                 Local Ollama client with offline fallback
     export_service.dart             Markdown / Obsidian / PDF / share
   screens/
+    reading_screen.dart             Adjustable read aloud + movable reading ruler
+    scan_screen.dart                Camera/photo OCR with editable text capture
     todo_screen.dart                Home: capture, list, timeline, topics, notes,
                                     connections, daily, dump
     task_detail_screen.dart         Dates, steps, tags, Markdown, AI actions

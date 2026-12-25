@@ -13,11 +13,14 @@ class TodoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Kind Tasks',
+      title: 'Kind Tasks - a calmer to-do list',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF9A5B34)),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF7C5B43),
+          surface: const Color(0xFFFFFCF7),
+        ),
         fontFamily: 'OpenDyslexic',
       ),
       darkTheme: ThemeData(

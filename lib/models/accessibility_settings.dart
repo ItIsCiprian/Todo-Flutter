@@ -44,67 +44,67 @@ class A11ySettings {
   });
 
   A11ySettings copy() => A11ySettings(
-        fontFamily: fontFamily,
-        fontSize: fontSize,
-        letterSpacing: letterSpacing,
-        lineHeight: lineHeight,
-        background: background,
-        wordHighlight: wordHighlight,
-        speechRate: speechRate,
-        cleanFillerWords: cleanFillerWords,
-        suggestTags: suggestTags,
-        readOnTap: readOnTap,
-        focusMode: focusMode,
-        showFormatting: showFormatting,
-        highContrast: highContrast,
-        aiEnabled: aiEnabled,
-        aiEndpoint: aiEndpoint,
-        aiModel: aiModel,
-        aiSmartCapture: aiSmartCapture,
-        aiAutoTags: aiAutoTags,
-      );
+    fontFamily: fontFamily,
+    fontSize: fontSize,
+    letterSpacing: letterSpacing,
+    lineHeight: lineHeight,
+    background: background,
+    wordHighlight: wordHighlight,
+    speechRate: speechRate,
+    cleanFillerWords: cleanFillerWords,
+    suggestTags: suggestTags,
+    readOnTap: readOnTap,
+    focusMode: focusMode,
+    showFormatting: showFormatting,
+    highContrast: highContrast,
+    aiEnabled: aiEnabled,
+    aiEndpoint: aiEndpoint,
+    aiModel: aiModel,
+    aiSmartCapture: aiSmartCapture,
+    aiAutoTags: aiAutoTags,
+  );
 
   Map<String, dynamic> toJson() => {
-        'fontFamily': fontFamily,
-        'fontSize': fontSize,
-        'letterSpacing': letterSpacing,
-        'lineHeight': lineHeight,
-        'background': background,
-        'wordHighlight': wordHighlight,
-        'speechRate': speechRate,
-        'cleanFillerWords': cleanFillerWords,
-        'suggestTags': suggestTags,
-        'readOnTap': readOnTap,
-        'focusMode': focusMode,
-        'showFormatting': showFormatting,
-        'highContrast': highContrast,
-        'aiEnabled': aiEnabled,
-        'aiEndpoint': aiEndpoint,
-        'aiModel': aiModel,
-        'aiSmartCapture': aiSmartCapture,
-        'aiAutoTags': aiAutoTags,
-      };
+    'fontFamily': fontFamily,
+    'fontSize': fontSize,
+    'letterSpacing': letterSpacing,
+    'lineHeight': lineHeight,
+    'background': background,
+    'wordHighlight': wordHighlight,
+    'speechRate': speechRate,
+    'cleanFillerWords': cleanFillerWords,
+    'suggestTags': suggestTags,
+    'readOnTap': readOnTap,
+    'focusMode': focusMode,
+    'showFormatting': showFormatting,
+    'highContrast': highContrast,
+    'aiEnabled': aiEnabled,
+    'aiEndpoint': aiEndpoint,
+    'aiModel': aiModel,
+    'aiSmartCapture': aiSmartCapture,
+    'aiAutoTags': aiAutoTags,
+  };
 
   factory A11ySettings.fromJson(Map<String, dynamic> json) => A11ySettings(
-        fontFamily: json['fontFamily'] as String? ?? 'OpenDyslexic',
-        fontSize: (json['fontSize'] as num?)?.toDouble() ?? 18,
-        letterSpacing: (json['letterSpacing'] as num?)?.toDouble() ?? 0.6,
-        lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.5,
-        background: json['background'] as String? ?? 'cream',
-        wordHighlight: json['wordHighlight'] as bool? ?? true,
-        speechRate: (json['speechRate'] as num?)?.toDouble() ?? 0.9,
-        cleanFillerWords: json['cleanFillerWords'] as bool? ?? true,
-        suggestTags: json['suggestTags'] as bool? ?? true,
-        readOnTap: json['readOnTap'] as bool? ?? false,
-        focusMode: json['focusMode'] as bool? ?? false,
-        showFormatting: json['showFormatting'] as bool? ?? false,
-        highContrast: json['highContrast'] as bool? ?? false,
-        aiEnabled: json['aiEnabled'] as bool? ?? true,
-        aiEndpoint: json['aiEndpoint'] as String? ?? 'http://127.0.0.1:11434',
-        aiModel: json['aiModel'] as String? ?? 'qwen3.8:27b',
-        aiSmartCapture: json['aiSmartCapture'] as bool? ?? true,
-        aiAutoTags: json['aiAutoTags'] as bool? ?? true,
-      );
+    fontFamily: json['fontFamily'] as String? ?? 'OpenDyslexic',
+    fontSize: (json['fontSize'] as num?)?.toDouble() ?? 18,
+    letterSpacing: (json['letterSpacing'] as num?)?.toDouble() ?? 0.6,
+    lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.5,
+    background: json['background'] as String? ?? 'cream',
+    wordHighlight: json['wordHighlight'] as bool? ?? true,
+    speechRate: (json['speechRate'] as num?)?.toDouble() ?? 0.9,
+    cleanFillerWords: json['cleanFillerWords'] as bool? ?? true,
+    suggestTags: json['suggestTags'] as bool? ?? true,
+    readOnTap: json['readOnTap'] as bool? ?? false,
+    focusMode: json['focusMode'] as bool? ?? false,
+    showFormatting: json['showFormatting'] as bool? ?? false,
+    highContrast: json['highContrast'] as bool? ?? false,
+    aiEnabled: json['aiEnabled'] as bool? ?? true,
+    aiEndpoint: json['aiEndpoint'] as String? ?? 'http://127.0.0.1:11434',
+    aiModel: json['aiModel'] as String? ?? 'qwen3.8:27b',
+    aiSmartCapture: json['aiSmartCapture'] as bool? ?? true,
+    aiAutoTags: json['aiAutoTags'] as bool? ?? true,
+  );
 
   static A11ySettings fromRaw(String raw) =>
       A11ySettings.fromJson(json.decode(raw) as Map<String, dynamic>);
@@ -114,12 +114,12 @@ class A11ySettings {
     switch (background) {
       case 'cream':
         return (
-          colors: const ColorPair(
+          colors: ColorPair(
             background: 0xFFFBF4E6,
             surface: 0xFFFFFFFF,
-            onBackground: 0xFF3A3226,
-            onSurface: 0xFF2E2A24,
-            muted: 0xFF6B6153,
+            onBackground: highContrast ? 0xFF000000 : 0xFF3A3226,
+            onSurface: highContrast ? 0xFF000000 : 0xFF2E2A24,
+            muted: highContrast ? 0xFF202020 : 0xFF6B6153,
             accent: 0xFF9A5B34,
             border: 0xFFE4D8BE,
           ),
@@ -127,12 +127,12 @@ class A11ySettings {
         );
       case 'softGray':
         return (
-          colors: const ColorPair(
+          colors: ColorPair(
             background: 0xFFECEFF1,
             surface: 0xFFFFFFFF,
-            onBackground: 0xFF263238,
-            onSurface: 0xFF263238,
-            muted: 0xFF607D8B,
+            onBackground: highContrast ? 0xFF000000 : 0xFF263238,
+            onSurface: highContrast ? 0xFF000000 : 0xFF263238,
+            muted: highContrast ? 0xFF202020 : 0xFF607D8B,
             accent: 0xFF3F6E8C,
             border: 0xFFCFD8DC,
           ),
@@ -140,12 +140,12 @@ class A11ySettings {
         );
       case 'dark':
         return (
-          colors: const ColorPair(
+          colors: ColorPair(
             background: 0xFF181926,
             surface: 0xFF24273A,
-            onBackground: 0xFFCAD3F5,
-            onSurface: 0xFFCAD3F5,
-            muted: 0xFFA5ADCB,
+            onBackground: highContrast ? 0xFFFFFFFF : 0xFFCAD3F5,
+            onSurface: highContrast ? 0xFFFFFFFF : 0xFFCAD3F5,
+            muted: highContrast ? 0xFFF0F0F0 : 0xFFA5ADCB,
             accent: 0xFFC6A0F6,
             border: 0xFF494D64,
           ),
@@ -153,12 +153,12 @@ class A11ySettings {
         );
       default: // system
         return (
-          colors: const ColorPair(
+          colors: ColorPair(
             background: 0xFFFBF4E6,
             surface: 0xFFFFFFFF,
-            onBackground: 0xFF3A3226,
-            onSurface: 0xFF2E2A24,
-            muted: 0xFF6B6153,
+            onBackground: highContrast ? 0xFF000000 : 0xFF3A3226,
+            onSurface: highContrast ? 0xFF000000 : 0xFF2E2A24,
+            muted: highContrast ? 0xFF202020 : 0xFF6B6153,
             accent: 0xFF9A5B34,
             border: 0xFFE4D8BE,
           ),

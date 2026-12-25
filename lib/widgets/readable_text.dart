@@ -27,6 +27,7 @@ class ReadableText extends StatelessWidget {
   final TextStyle? style;
   final FontStyle? fontStyle;
   final TextDecoration? decoration;
+  final bool colorSyllables;
 
   const ReadableText({
     super.key,
@@ -41,39 +42,65 @@ class ReadableText extends StatelessWidget {
     this.style,
     this.fontStyle,
     this.decoration,
+    this.colorSyllables = false,
   });
 
   /// Base style used by every piece of text in the app.
   static TextStyle baseStyle(A11ySettings settings) => TextStyle(
-        fontFamily: settings.fontFamily == 'OpenDyslexic' ? 'OpenDyslexic' : null,
-        fontSize: settings.fontSize,
-        letterSpacing: settings.letterSpacing,
-        height: settings.lineHeight,
-      );
+    fontFamily: settings.fontFamily == 'OpenDyslexic' ? 'OpenDyslexic' : null,
+    fontSize: settings.fontSize,
+    letterSpacing: settings.letterSpacing,
+    height: settings.lineHeight,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final merged = baseStyle(settings).merge(style).copyWith(
-          color: color,
-          fontStyle: fontStyle,
-          decoration: decoration,
-        );
+    final merged = baseStyle(settings)
+        .merge(style)
+        .copyWith(color: color, fontStyle: fontStyle, decoration: decoration);
 
     final spans = <TextSpan>[];
     for (final token in _tokenize(text)) {
-      final isHighlighted = settings.wordHighlight &&
+      final isHighlighted =
+          settings.wordHighlight &&
           highlightStart >= 0 &&
           token.end > highlightStart &&
           token.start < highlightEnd;
-      spans.add(TextSpan(
-        text: token.text,
-        style: isHighlighted
-            ? merged.copyWith(
-                background: ui.Paint()..color = highlightColor,
-                fontWeight: FontWeight.w600,
-              )
-            : merged,
-      ));
+      final wordStyle = isHighlighted
+          ? merged.copyWith(
+              background: ui.Paint()..color = highlightColor,
+              fontWeight: FontWeight.w600,
+            )
+          : merged;
+      if (colorSyllables && !token.space) {
+        final vowels = RegExp(
+          r'[aeiouy]+',
+          caseSensitive: false,
+        ).allMatches(token.text).toList();
+        var start = 0;
+        for (var i = 0; i < vowels.length; i++) {
+          final end = i + 1 < vowels.length
+              ? (vowels[i].end + vowels[i + 1].start) ~/ 2
+              : token.text.length;
+          spans.add(
+            TextSpan(
+              text: token.text.substring(start, end),
+              style: wordStyle.copyWith(
+                color: [
+                  const Color(0xFFB23A48),
+                  const Color(0xFF276FBF),
+                  const Color(0xFF218C63),
+                ][i % 3],
+              ),
+            ),
+          );
+          start = end;
+        }
+        if (vowels.isEmpty)
+          spans.add(TextSpan(text: token.text, style: wordStyle));
+      } else {
+        spans.add(TextSpan(text: token.text, style: wordStyle));
+      }
     }
 
     return Text.rich(

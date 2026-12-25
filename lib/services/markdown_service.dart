@@ -13,14 +13,29 @@ class MarkdownService {
       .where((s) => s.isNotEmpty)
       .toList();
 
+  /// Removes common Markdown syntax for comfortable reading and speech.
+  static String plainText(String markdown) => markdown
+      .replaceAll(RegExp(r'^\s{0,3}#{1,6}\s+', multiLine: true), '')
+      .replaceAll(RegExp(r'^\s*[-*+]\s+\[[ xX]\]\s*', multiLine: true), '☐ ')
+      .replaceAll(RegExp(r'^\s*[-*+]\s+', multiLine: true), '• ')
+      .replaceAll(RegExp(r'^\s*\d+[.)]\s+', multiLine: true), '')
+      .replaceAll(RegExp(r'!\[([^\]]*)\]\([^)]+\)'), r'$1')
+      .replaceAll(RegExp(r'\[([^\]]+)\]\([^)]+\)'), r'$1')
+      .replaceAll(RegExp(r'\[\[([^\]]+)\]\]'), r'$1')
+      .replaceAll(RegExp(r'(`{1,3})(.*?)\1', dotAll: true), r'$2')
+      .replaceAll(RegExp(r'(\*\*|__)(.*?)\1', dotAll: true), r'$2')
+      .replaceAll(RegExp(r'(?<!\w)[*_~]|[*_~](?!\w)'), '')
+      .trim();
+
   /// Notes/tasks that link to [title] (case-insensitive).
   static List<TaskItem> backlinksTo(String title, List<TaskItem> all) {
     final wanted = title.trim().toLowerCase();
     if (wanted.isEmpty) return <TaskItem>[];
     return all
         .where(
-          (t) => linksIn('${t.taskName} ${t.body}')
-              .any((link) => link.toLowerCase() == wanted),
+          (t) => linksIn(
+            '${t.taskName} ${t.body}',
+          ).any((link) => link.toLowerCase() == wanted),
         )
         .toList();
   }
@@ -43,10 +58,16 @@ class MarkdownService {
         lower.contains('asap') ||
         lower.contains('high priority')) {
       priority = 3;
-      text = text.replaceAll(RegExp(r'\b(urgent|asap|high priority)\b', caseSensitive: false), ' ');
+      text = text.replaceAll(
+        RegExp(r'\b(urgent|asap|high priority)\b', caseSensitive: false),
+        ' ',
+      );
     } else if (lower.contains('low priority')) {
       priority = 1;
-      text = text.replaceAll(RegExp(r'low priority', caseSensitive: false), ' ');
+      text = text.replaceAll(
+        RegExp(r'low priority', caseSensitive: false),
+        ' ',
+      );
     }
 
     DateTime? due;
@@ -55,22 +76,39 @@ class MarkdownService {
 
     if (RegExp(r'\btomorrow\b', caseSensitive: false).hasMatch(text)) {
       due = today.add(const Duration(days: 1));
-      text = text.replaceAll(RegExp(r'\btomorrow\b', caseSensitive: false), ' ');
-    } else if (RegExp(r'\btoday\b|\btonight\b', caseSensitive: false).hasMatch(text)) {
+      text = text.replaceAll(
+        RegExp(r'\btomorrow\b', caseSensitive: false),
+        ' ',
+      );
+    } else if (RegExp(
+      r'\btoday\b|\btonight\b',
+      caseSensitive: false,
+    ).hasMatch(text)) {
       due = today;
-      text = text.replaceAll(RegExp(r'\b(today|tonight)\b', caseSensitive: false), ' ');
+      text = text.replaceAll(
+        RegExp(r'\b(today|tonight)\b', caseSensitive: false),
+        ' ',
+      );
     } else if (RegExp(r'\bnext week\b', caseSensitive: false).hasMatch(text)) {
       due = today.add(const Duration(days: 7));
       text = text.replaceAll(RegExp(r'next week', caseSensitive: false), ' ');
     } else {
-      final inDays = RegExp(r'\bin (\d+) days?\b', caseSensitive: false).firstMatch(text);
+      final inDays = RegExp(
+        r'\bin (\d+) days?\b',
+        caseSensitive: false,
+      ).firstMatch(text);
       if (inDays != null) {
         due = today.add(Duration(days: int.tryParse(inDays.group(1)!) ?? 0));
         text = text.replaceAll(inDays.group(0)!, ' ');
       } else {
         final weekdays = <String, int>{
-          'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4,
-          'friday': 5, 'saturday': 6, 'sunday': 7,
+          'monday': 1,
+          'tuesday': 2,
+          'wednesday': 3,
+          'thursday': 4,
+          'friday': 5,
+          'saturday': 6,
+          'sunday': 7,
         };
         for (final entry in weekdays.entries) {
           final pattern = RegExp(

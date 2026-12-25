@@ -11,11 +11,16 @@ import '../services/storage.dart';
 import '../services/text_utils.dart';
 import '../widgets/readable_text.dart';
 import 'focus_screen.dart';
+import 'reading_screen.dart';
+import 'scan_screen.dart';
 import 'settings_screen.dart';
 import 'task_detail_screen.dart';
 
 enum _View { list, timeline, topics, dump, notes, connections, daily }
+
 enum _Filter { all, open, done }
+
+enum _MoreAction { scan, focus, askAi, export }
 
 class TodoScreen extends StatefulWidget {
   const TodoScreen({super.key});
@@ -43,7 +48,6 @@ class _TodoScreenState extends State<TodoScreen> {
   _Filter _filter = _Filter.all;
   String? _tagFilter;
   bool _searchOpen = false;
-  String? _speakingTaskId;
 
   @override
   void initState() {
@@ -111,7 +115,9 @@ class _TodoScreenState extends State<TodoScreen> {
     final explicitTags = List<String>.from(parsed['tags'] as List<String>);
     final tags = explicitTags.isNotEmpty
         ? explicitTags
-        : (_settings.suggestTags ? TextUtils.suggestTags(cleanTitle) : <String>[]);
+        : (_settings.suggestTags
+              ? TextUtils.suggestTags(cleanTitle)
+              : <String>[]);
     final due = parsed['due'] != null
         ? DateTime.tryParse(parsed['due'] as String)
         : null;
@@ -245,7 +251,10 @@ class _TodoScreenState extends State<TodoScreen> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('Set priority', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              child: Text(
+                'Set priority',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
             ),
             _priorityOption(ctx, index, 0, 'None', task.priority == 0),
             _priorityOption(ctx, index, 1, 'Low', task.priority == 1),
@@ -258,7 +267,13 @@ class _TodoScreenState extends State<TodoScreen> {
     );
   }
 
-  Widget _priorityOption(BuildContext ctx, int index, int value, String label, bool selected) {
+  Widget _priorityOption(
+    BuildContext ctx,
+    int index,
+    int value,
+    String label,
+    bool selected,
+  ) {
     return ListTile(
       leading: Icon(value == 0 ? Icons.block : Icons.flag),
       title: ReadableText(
@@ -275,18 +290,49 @@ class _TodoScreenState extends State<TodoScreen> {
     );
   }
 
-  Future<void> _readAloud(TaskItem task) async {
-    if (_speakingTaskId == task.id && _speech.speaking.value) {
-      await _speech.stopSpeaking();
-      setState(() => _speakingTaskId = null);
-      return;
-    }
-    setState(() => _speakingTaskId = task.id);
-    await _speech.speak(
-      '${task.taskName}. ${task.notes}',
-      rate: _settings.speechRate,
+  Future<void> _openReader(TaskItem task) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ReadingScreen(
+          title: task.taskName,
+          body: task.body.trim().isEmpty ? task.notes : task.body,
+          settings: _settings,
+          speech: _speech,
+        ),
+      ),
     );
-    if (mounted) setState(() => _speakingTaskId = null);
+  }
+
+  Future<void> _scanPage() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ScanScreen(
+          settings: _settings,
+          onRead: (text) => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => ReadingScreen(
+                title: 'Scanned page',
+                body: text,
+                settings: _settings,
+                speech: _speech,
+              ),
+            ),
+          ),
+          onSave: (text) {
+            final note = TaskItem(
+              id: DateTime.now().microsecondsSinceEpoch.toString(),
+              taskName: 'Scanned page',
+              body: text,
+              isNote: true,
+            );
+            setState(() => _tasks.insert(0, note));
+            _saveTasks();
+            Navigator.of(context).pop();
+            _showMessage('Scanned text saved to Notes');
+          },
+        ),
+      ),
+    );
   }
 
   Future<String?> _openFocus({
@@ -374,10 +420,11 @@ class _TodoScreenState extends State<TodoScreen> {
                   '· priority ${parsed!['priority']}  · ${parsed!['tags']}',
                   style: const TextStyle(fontSize: 12),
                 ),
-              if (busy) const Padding(
-                padding: EdgeInsets.all(12),
-                child: CircularProgressIndicator(),
-              ),
+              if (busy)
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: CircularProgressIndicator(),
+                ),
               if (!_aiAvailable)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
@@ -389,7 +436,10 @@ class _TodoScreenState extends State<TodoScreen> {
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             TextButton(
               onPressed: busy
                   ? null
@@ -397,7 +447,9 @@ class _TodoScreenState extends State<TodoScreen> {
                       setDialog(() => busy = true);
                       parsed = _aiAvailable
                           ? await _ai.parseCapture(controller.text.trim())
-                          : MarkdownService.parseQuickCapture(controller.text.trim());
+                          : MarkdownService.parseQuickCapture(
+                              controller.text.trim(),
+                            );
                       if (ctx.mounted) setDialog(() => busy = false);
                     },
               child: const Text('Parse'),
@@ -416,7 +468,8 @@ class _TodoScreenState extends State<TodoScreen> {
                         _tasks.insert(
                           0,
                           TaskItem(
-                            id: DateTime.now().microsecondsSinceEpoch.toString(),
+                            id: DateTime.now().microsecondsSinceEpoch
+                                .toString(),
                             taskName: title,
                             tags: tags,
                             priority: parsed!['priority'] as int,
@@ -449,7 +502,10 @@ class _TodoScreenState extends State<TodoScreen> {
           decoration: const InputDecoration(hintText: 'What should I do next?'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, controller.text.trim()),
             child: const Text('Ask'),
@@ -494,9 +550,13 @@ class _TodoScreenState extends State<TodoScreen> {
         _tasks.insert(
           0,
           TaskItem(
-            id: DateTime.now().microsecondsSinceEpoch.toString() + line.length.toString(),
+            id:
+                DateTime.now().microsecondsSinceEpoch.toString() +
+                line.length.toString(),
             taskName: line,
-            tags: _settings.suggestTags ? TextUtils.suggestTags(line) : <String>[],
+            tags: _settings.suggestTags
+                ? TextUtils.suggestTags(line)
+                : <String>[],
           ),
         );
       }
@@ -509,7 +569,9 @@ class _TodoScreenState extends State<TodoScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   List<TaskItem> get _visibleTasks {
@@ -519,13 +581,19 @@ class _TodoScreenState extends State<TodoScreen> {
       if (_view == _View.daily) return true;
       return !t.isNote;
     }).toList();
-    if (_filter == _Filter.open) list = list.where((t) => !t.isCompleted).toList();
-    if (_filter == _Filter.done) list = list.where((t) => t.isCompleted).toList();
+    if (_filter == _Filter.open) {
+      list = list.where((t) => !t.isCompleted).toList();
+    }
+    if (_filter == _Filter.done) {
+      list = list.where((t) => t.isCompleted).toList();
+    }
     if (_tagFilter != null) {
       list = list.where((t) => t.tags.contains(_tagFilter)).toList();
     }
     if (_searchController.text.isNotEmpty) {
-      list = list.where((t) => TextUtils.matches(t, _searchController.text)).toList();
+      list = list
+          .where((t) => TextUtils.matches(t, _searchController.text))
+          .toList();
     }
     return list;
   }
@@ -540,9 +608,30 @@ class _TodoScreenState extends State<TodoScreen> {
 
   String get _summaryText {
     if (_tasks.isEmpty) return 'No tasks yet — say what needs doing.';
-    final done = _tasks.where((t) => t.isCompleted).length;
-    return '$done of ${_tasks.length} done';
+    final actionable = _tasks.where((t) => !t.isNote && !t.isBrainDump);
+    final done = actionable.where((t) => t.isCompleted).length;
+    final open = _tasks
+        .where((t) => !t.isCompleted && !t.isNote && !t.isBrainDump)
+        .length;
+    return '$open ${open == 1 ? 'task' : 'tasks'} to go · $done done';
   }
+
+  TaskItem? get _nextTask => _tasks
+      .where((task) => !task.isCompleted && !task.isNote && !task.isBrainDump)
+      .fold<TaskItem?>(null, (current, task) {
+        if (current == null) return task;
+        if (task.dueDate != null && current.dueDate == null) return task;
+        if (task.dueDate != null &&
+            current.dueDate != null &&
+            task.dueDate!.isBefore(current.dueDate!)) {
+          return task;
+        }
+        if (task.priority > current.priority &&
+            task.dueDate == current.dueDate) {
+          return task;
+        }
+        return current;
+      });
 
   void _showExportSheet() {
     showModalBottomSheet(
@@ -554,7 +643,9 @@ class _TodoScreenState extends State<TodoScreen> {
               leading: const Icon(Icons.copy_all_outlined),
               title: const Text('Copy as Markdown'),
               onTap: () {
-                Clipboard.setData(ClipboardData(text: ExportService.toMarkdown(_tasks)));
+                Clipboard.setData(
+                  ClipboardData(text: ExportService.toMarkdown(_tasks)),
+                );
                 Navigator.pop(ctx);
                 _showMessage('Markdown copied');
               },
@@ -633,286 +724,436 @@ class _TodoScreenState extends State<TodoScreen> {
         onSurface: onSurface,
       ),
       textTheme: Theme.of(context).textTheme.apply(
-            fontFamily: s.fontFamily == 'OpenDyslexic' ? 'OpenDyslexic' : null,
-            bodyColor: onSurface,
-            displayColor: onSurface,
-          ),
+        fontFamily: s.fontFamily == 'OpenDyslexic' ? 'OpenDyslexic' : null,
+        bodyColor: onSurface,
+        displayColor: onSurface,
+      ),
     );
 
     return Theme(
       data: themed,
       child: Scaffold(
-      backgroundColor: bg,
-      appBar: AppBar(
-        backgroundColor: surface,
-        foregroundColor: onBg,
-        title: ReadableText(
-          text: 'My Tasks',
-          settings: s,
-          color: onBg,
-          maxLines: 1,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.search),
-            tooltip: 'Search notes',
-            color: accent,
-            onPressed: () => setState(() => _searchOpen = !_searchOpen),
+        backgroundColor: bg,
+        appBar: AppBar(
+          backgroundColor: surface,
+          foregroundColor: onBg,
+          title: ReadableText(
+            text: 'Kind Tasks',
+            settings: s,
+            color: onBg,
+            maxLines: 1,
+            style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          PopupMenuButton<_View>(
-            icon: const Icon(Icons.view_agenda_outlined),
-            color: surface,
-            tooltip: 'Change view',
-            onSelected: (v) => setState(() => _view = v),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: _View.list, child: Text('Tasks (list)')),
-              PopupMenuItem(value: _View.timeline, child: Text('Timeline (by day)')),
-              PopupMenuItem(value: _View.topics, child: Text('Topics (by tag)')),
-              PopupMenuItem(value: _View.daily, child: Text('Daily notes')),
-              PopupMenuItem(value: _View.notes, child: Text('Notes & Markdown')),
-              PopupMenuItem(value: _View.connections, child: Text('Connections')),
-              PopupMenuItem(value: _View.dump, child: Text('Brain dump')),
-            ],
-          ),
-          if (s.aiEnabled)
+          actions: [
             IconButton(
-              icon: const Icon(Icons.auto_awesome_outlined),
-              tooltip: 'Ask AI about your tasks',
+              icon: const Icon(Icons.search),
+              tooltip: 'Search tasks and notes',
               color: accent,
-              onPressed: _askAi,
+              onPressed: () => setState(() => _searchOpen = !_searchOpen),
             ),
-          IconButton(
-            icon: const Icon(Icons.timer_outlined),
-            tooltip: 'Focus timer',
-            color: accent,
-            onPressed: () => _openFocus(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.ios_share),
-            tooltip: 'Export',
-            color: accent,
-            onPressed: _showExportSheet,
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Reading settings',
-            color: accent,
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SettingsScreen(
-                    settings: s,
-                    speech: _speech,
-                    onChanged: _updateSettings,
+            PopupMenuButton<_View>(
+              icon: const Icon(Icons.view_agenda_outlined),
+              color: surface,
+              tooltip: 'Change view',
+              onSelected: (v) => setState(() => _view = v),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: _View.list, child: Text('Tasks (list)')),
+                PopupMenuItem(
+                  value: _View.timeline,
+                  child: Text('Timeline (by day)'),
+                ),
+                PopupMenuItem(
+                  value: _View.topics,
+                  child: Text('Topics (by tag)'),
+                ),
+                PopupMenuItem(value: _View.daily, child: Text('Daily notes')),
+                PopupMenuItem(
+                  value: _View.notes,
+                  child: Text('Notes & Markdown'),
+                ),
+                PopupMenuItem(
+                  value: _View.connections,
+                  child: Text('Connections'),
+                ),
+                PopupMenuItem(value: _View.dump, child: Text('Brain dump')),
+              ],
+            ),
+            PopupMenuButton<_MoreAction>(
+              icon: const Icon(Icons.more_horiz),
+              tooltip: 'More actions',
+              color: surface,
+              onSelected: (action) {
+                switch (action) {
+                  case _MoreAction.scan:
+                    _scanPage();
+                    break;
+                  case _MoreAction.focus:
+                    _openFocus();
+                    break;
+                  case _MoreAction.askAi:
+                    _askAi();
+                    break;
+                  case _MoreAction.export:
+                    _showExportSheet();
+                    break;
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: _MoreAction.scan,
+                  child: Row(
+                    children: [
+                      Icon(Icons.document_scanner_outlined),
+                      SizedBox(width: 12),
+                      Text('Scan a page'),
+                    ],
                   ),
                 ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Quick capture: one field, one button, no decisions.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _textController,
-                    focusNode: _focusNode,
-                    style: ReadableText.baseStyle(s).copyWith(color: onBg),
-                    decoration: InputDecoration(
-                      hintText: _view == _View.dump
-                          ? 'Dump anything on your mind…'
-                          : 'What needs doing?',
-                      hintStyle: ReadableText.baseStyle(s).copyWith(color: muted),
-                      filled: true,
-                      fillColor: surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide(color: border),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    ),
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: _addTask,
+                const PopupMenuItem(
+                  value: _MoreAction.focus,
+                  child: Row(
+                    children: [
+                      Icon(Icons.timer_outlined),
+                      SizedBox(width: 12),
+                      Text('Focus timer'),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
                 if (s.aiEnabled)
-                  IconButton.filledTonal(
-                    onPressed: _aiCapture,
-                    icon: const Icon(Icons.auto_awesome),
-                    tooltip: 'AI capture (understands dates and tags)',
-                    style: IconButton.styleFrom(backgroundColor: surface),
-                  ),
-                if (_speech.canListen)
-                  ValueListenableBuilder<bool>(
-                    valueListenable: _speech.listening,
-                    builder: (_, listening, _) => IconButton.filledTonal(
-                      onPressed: _toggleMic,
-                      icon: Icon(listening ? Icons.stop : Icons.mic),
-                      tooltip: listening ? 'Stop listening' : 'Dictate a note',
-                      color: listening ? Colors.red : accent,
-                      style: IconButton.styleFrom(backgroundColor: surface),
+                  const PopupMenuItem(
+                    value: _MoreAction.askAi,
+                    child: Row(
+                      children: [
+                        Icon(Icons.auto_awesome_outlined),
+                        SizedBox(width: 12),
+                        Text('Ask AI'),
+                      ],
                     ),
                   ),
-                IconButton.filled(
-                  onPressed: _onFab,
-                  icon: const Icon(Icons.add),
-                  tooltip: 'Save note',
+                const PopupMenuItem(
+                  value: _MoreAction.export,
+                  child: Row(
+                    children: [
+                      Icon(Icons.ios_share),
+                      SizedBox(width: 12),
+                      Text('Export'),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-
-          // Live transcript with optional filler cleanup and adjustable speed.
-          if (_speech.canListen)
-            ValueListenableBuilder<String>(
-              valueListenable: _speech.transcript,
-              builder: (_, value, _) {
-                if (value.trim().isEmpty) return const SizedBox.shrink();
-                final shown = s.cleanFillerWords
-                    ? TextUtils.cleanTranscript(value)
-                    : value;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ReadableText(text: shown, settings: s, color: onBg, maxLines: 4),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Slider(
-                                value: s.speechRate,
-                                min: 0.5,
-                                max: 1.6,
-                                divisions: 11,
-                                onChanged: (v) =>
-                                    _updateSettings(s.copy()..speechRate = v),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => _speech.speak(shown, rate: s.speechRate),
-                              icon: const Icon(Icons.play_arrow),
-                              label: const Text('Play'),
-                            ),
-                            TextButton(
-                              onPressed: _addFromVoice,
-                              child: const Text('Save'),
-                            ),
-                          ],
-                        ),
-                      ],
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Reading settings',
+              color: accent,
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => SettingsScreen(
+                      settings: s,
+                      speech: _speech,
+                      onChanged: _updateSettings,
                     ),
                   ),
                 );
               },
             ),
-
-          if (_searchOpen)
+          ],
+        ),
+        body: Column(
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-              child: TextField(
-                controller: _searchController,
-                onChanged: (_) => setState(() {}),
-                style: ReadableText.baseStyle(s).copyWith(color: onBg),
-                decoration: InputDecoration(
-                  hintText: 'Search even messy notes…',
-                  hintStyle: ReadableText.baseStyle(s).copyWith(color: muted),
-                  prefixIcon: const Icon(Icons.search),
-                  filled: true,
-                  fillColor: surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ReadableText(
+                          text: _greeting,
+                          settings: s,
+                          color: onBg,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        ReadableText(
+                          text: 'One small step is enough.',
+                          settings: s,
+                          color: muted,
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  _progressBadge(accent, surface, onBg),
+                ],
+              ),
+            ),
+            // Quick capture: one field, one button, no decisions.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _textController,
+                      focusNode: _focusNode,
+                      style: ReadableText.baseStyle(s).copyWith(color: onBg),
+                      decoration: InputDecoration(
+                        hintText: _view == _View.dump
+                            ? 'Dump anything on your mind…'
+                            : 'What needs doing?',
+                        hintStyle: ReadableText.baseStyle(
+                          s,
+                        ).copyWith(color: muted),
+                        filled: true,
+                        fillColor: surface,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: border),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                      ),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: _addTask,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (s.aiEnabled)
+                    IconButton.filledTonal(
+                      onPressed: _aiCapture,
+                      icon: const Icon(Icons.auto_awesome),
+                      tooltip: 'AI capture (understands dates and tags)',
+                      style: IconButton.styleFrom(backgroundColor: surface),
+                    ),
+                  if (_speech.canListen)
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _speech.listening,
+                      builder: (_, listening, _) => IconButton.filledTonal(
+                        onPressed: _toggleMic,
+                        icon: Icon(listening ? Icons.stop : Icons.mic),
+                        tooltip: listening
+                            ? 'Stop listening'
+                            : 'Dictate a note',
+                        color: listening ? Colors.red : accent,
+                        style: IconButton.styleFrom(backgroundColor: surface),
+                      ),
+                    ),
+                  IconButton.filled(
+                    onPressed: _onFab,
+                    icon: const Icon(Icons.add),
+                    tooltip: 'Save note',
+                  ),
+                ],
               ),
             ),
 
-          // Colour-coded tags instead of nested folders.
-          if (_allTags.isNotEmpty && _view != _View.dump)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    FilterChip(
-                      label: const Text('All'),
-                      selected: _tagFilter == null,
-                      onSelected: (_) => setState(() => _tagFilter = null),
+            // Live transcript with optional filler cleanup and adjustable speed.
+            if (_speech.canListen)
+              ValueListenableBuilder<String>(
+                valueListenable: _speech.transcript,
+                builder: (_, value, _) {
+                  if (value.trim().isEmpty) return const SizedBox.shrink();
+                  final shown = s.cleanFillerWords
+                      ? TextUtils.cleanTranscript(value)
+                      : value;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ReadableText(
+                            text: shown,
+                            settings: s,
+                            color: onBg,
+                            maxLines: 4,
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Slider(
+                                  value: s.speechRate,
+                                  min: 0.5,
+                                  max: 1.6,
+                                  divisions: 11,
+                                  onChanged: (v) =>
+                                      _updateSettings(s.copy()..speechRate = v),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    _speech.speak(shown, rate: s.speechRate),
+                                icon: const Icon(Icons.play_arrow),
+                                label: const Text('Play'),
+                              ),
+                              TextButton(
+                                onPressed: _addFromVoice,
+                                child: const Text('Save'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                    ..._allTags.map(
-                      (tag) => Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: FilterChip(
-                          avatar: CircleAvatar(backgroundColor: _tagColor(tag)),
-                          label: Text('#$tag'),
-                          selected: _tagFilter == tag,
-                          onSelected: (_) => setState(
-                            () => _tagFilter = _tagFilter == tag ? null : tag,
+                  );
+                },
+              ),
+
+            if (_searchOpen)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (_) => setState(() {}),
+                  style: ReadableText.baseStyle(s).copyWith(color: onBg),
+                  decoration: InputDecoration(
+                    hintText: 'Search even messy notes…',
+                    hintStyle: ReadableText.baseStyle(s).copyWith(color: muted),
+                    prefixIcon: const Icon(Icons.search),
+                    filled: true,
+                    fillColor: surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+
+            // Colour-coded tags instead of nested folders.
+            if (_allTags.isNotEmpty && _view != _View.dump)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      FilterChip(
+                        label: const Text('All'),
+                        selected: _tagFilter == null,
+                        onSelected: (_) => setState(() => _tagFilter = null),
+                      ),
+                      ..._allTags.map(
+                        (tag) => Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: FilterChip(
+                            avatar: CircleAvatar(
+                              backgroundColor: _tagColor(tag),
+                            ),
+                            label: Text('#$tag'),
+                            selected: _tagFilter == tag,
+                            onSelected: (_) => setState(
+                              () => _tagFilter = _tagFilter == tag ? null : tag,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+              ),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ReadableText(
+                      text: _summaryText,
+                      settings: s,
+                      color: muted,
+                      maxLines: 1,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  if (!s.focusMode)
+                    SegmentedButton<_Filter>(
+                      segments: const [
+                        ButtonSegment(value: _Filter.all, label: Text('All')),
+                        ButtonSegment(value: _Filter.open, label: Text('Open')),
+                        ButtonSegment(value: _Filter.done, label: Text('Done')),
+                      ],
+                      selected: {_filter},
+                      onSelectionChanged: (set) =>
+                          setState(() => _filter = set.first),
+                    ),
+                ],
               ),
             ),
 
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ReadableText(
-                    text: _summaryText,
-                    settings: s,
-                    color: muted,
-                    maxLines: 1,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                if (!s.focusMode)
-                  SegmentedButton<_Filter>(
-                    segments: const [
-                      ButtonSegment(value: _Filter.all, label: Text('All')),
-                      ButtonSegment(value: _Filter.open, label: Text('Open')),
-                      ButtonSegment(value: _Filter.done, label: Text('Done')),
-                    ],
-                    selected: {_filter},
-                    onSelectionChanged: (set) => setState(() => _filter = set.first),
-                  ),
-              ],
+            Expanded(
+              child: _buildContent(
+                bg,
+                surface,
+                onSurface,
+                muted,
+                accent,
+                border,
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton(
+          onPressed: _onFab,
+          tooltip: 'Save note',
+          child: const Icon(Icons.add),
+        ),
+      ),
+    );
+  }
+
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  Widget _progressBadge(Color accent, Color surface, Color onBg) {
+    final open = _tasks
+        .where((task) => !task.isCompleted && !task.isNote)
+        .length;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            '$open',
+            style: TextStyle(
+              color: accent,
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
             ),
           ),
-
-          Expanded(
-            child: _buildContent(bg, surface, onSurface, muted, accent, border),
+          Text(
+            'to do',
+            style: TextStyle(color: onBg.withValues(alpha: 0.68), fontSize: 11),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _onFab,
-        tooltip: 'Save note',
-        child: const Icon(Icons.add),
-      ),
       ),
     );
   }
@@ -927,7 +1168,14 @@ class _TodoScreenState extends State<TodoScreen> {
   ) {
     switch (_view) {
       case _View.list:
-        return _taskList(_visibleTasks, surface, onSurface, muted, border, accent);
+        return _taskList(
+          _visibleTasks,
+          surface,
+          onSurface,
+          muted,
+          border,
+          accent,
+        );
       case _View.timeline:
         return _timeline(surface, onSurface, muted, border, accent);
       case _View.topics:
@@ -980,6 +1228,12 @@ class _TodoScreenState extends State<TodoScreen> {
               maxLines: 2,
               style: const TextStyle(fontSize: 13),
             ),
+            trailing: IconButton(
+              tooltip: 'Open comfortable reader',
+              icon: const Icon(Icons.chrome_reader_mode_outlined),
+              color: accent,
+              onPressed: () => _openReader(note),
+            ),
             onTap: () => _openDetail(note),
           ),
         );
@@ -995,7 +1249,9 @@ class _TodoScreenState extends State<TodoScreen> {
     Color accent,
   ) {
     final linked = _tasks
-        .where((t) => MarkdownService.linksIn('${t.taskName} ${t.body}').isNotEmpty)
+        .where(
+          (t) => MarkdownService.linksIn('${t.taskName} ${t.body}').isNotEmpty,
+        )
         .toList();
     if (linked.isEmpty) {
       return _emptyMessage(
@@ -1083,7 +1339,10 @@ class _TodoScreenState extends State<TodoScreen> {
                 ...entry.value.map(
                   (item) => Card(
                     color: surface,
-                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    margin: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 3,
+                    ),
                     child: ListTile(
                       title: ReadableText(
                         text: item.taskName,
@@ -1134,12 +1393,23 @@ class _TodoScreenState extends State<TodoScreen> {
         ),
       );
     }
+    final showNextStep =
+        _view == _View.list &&
+        _filter != _Filter.done &&
+        _tagFilter == null &&
+        _searchController.text.isEmpty &&
+        _nextTask != null;
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      itemCount: tasks.length,
+      itemCount: tasks.length + (showNextStep ? 1 : 0),
       itemBuilder: (context, index) {
-        final task = tasks[index];
+        if (showNextStep && index == 0) {
+          final next = _nextTask!;
+          return _nextStepCard(next, surface, onSurface, muted, accent);
+        }
+        final taskIndex = index - (showNextStep ? 1 : 0);
+        final task = tasks[taskIndex];
         final realIndex = _tasks.indexOf(task);
         return Dismissible(
           key: ValueKey(task.id),
@@ -1169,6 +1439,80 @@ class _TodoScreenState extends State<TodoScreen> {
     );
   }
 
+  Widget _nextStepCard(
+    TaskItem task,
+    Color surface,
+    Color onSurface,
+    Color muted,
+    Color accent,
+  ) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 4, 2, 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [accent.withValues(alpha: 0.13), surface],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.18)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(Icons.spa_outlined, color: accent),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'YOUR NEXT STEP',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                ReadableText(
+                  text: task.taskName,
+                  settings: _settings,
+                  color: onSurface,
+                  maxLines: 2,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'You only need to start here.',
+                  style: TextStyle(color: muted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
+            tooltip: 'Break this task into steps',
+            onPressed: () => _openDetail(task),
+            icon: const Icon(Icons.arrow_forward_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _taskCard(
     TaskItem task,
     int index,
@@ -1178,7 +1522,6 @@ class _TodoScreenState extends State<TodoScreen> {
     Color border,
     Color accent,
   ) {
-    final speaking = _speakingTaskId == task.id;
     return Card(
       color: surface,
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -1202,22 +1545,14 @@ class _TodoScreenState extends State<TodoScreen> {
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: _speech.spokenStart,
-                      builder: (_, start, _) => ValueListenableBuilder<int>(
-                        valueListenable: _speech.spokenEnd,
-                        builder: (_, end, _) => ReadableText(
-                          text: task.taskName,
-                          settings: _settings,
-                          color: task.isCompleted ? muted : onSurface,
-                          maxLines: 4,
-                          highlightStart: speaking ? start : -1,
-                          highlightEnd: speaking ? end : -1,
-                          decoration: task.isCompleted
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
+                    child: ReadableText(
+                      text: task.taskName,
+                      settings: _settings,
+                      color: task.isCompleted ? muted : onSurface,
+                      maxLines: 4,
+                      decoration: task.isCompleted
+                          ? TextDecoration.lineThrough
+                          : null,
                     ),
                   ),
                   IconButton(
@@ -1227,12 +1562,10 @@ class _TodoScreenState extends State<TodoScreen> {
                     onPressed: () => _openDetail(task),
                   ),
                   IconButton(
-                    icon: Icon(
-                      speaking ? Icons.stop_circle : Icons.volume_up_outlined,
-                    ),
+                    icon: const Icon(Icons.chrome_reader_mode_outlined),
                     color: accent,
-                    tooltip: 'Read aloud',
-                    onPressed: () => _readAloud(task),
+                    tooltip: 'Open comfortable reader',
+                    onPressed: () => _openReader(task),
                   ),
                   if (task.priority > 0)
                     Container(
@@ -1271,7 +1604,8 @@ class _TodoScreenState extends State<TodoScreen> {
                         Chip(
                           avatar: const Icon(Icons.checklist, size: 14),
                           label: ReadableText(
-                            text: '${task.doneSubtasks}/${task.subtasks.length} steps',
+                            text:
+                                '${task.doneSubtasks}/${task.subtasks.length} steps',
                             settings: _settings,
                             color: muted,
                             maxLines: 1,
@@ -1301,7 +1635,9 @@ class _TodoScreenState extends State<TodoScreen> {
                     children: task.tags
                         .map(
                           (tag) => Chip(
-                            avatar: CircleAvatar(backgroundColor: _tagColor(tag)),
+                            avatar: CircleAvatar(
+                              backgroundColor: _tagColor(tag),
+                            ),
                             label: ReadableText(
                               text: tag,
                               settings: _settings,
@@ -1339,34 +1675,36 @@ class _TodoScreenState extends State<TodoScreen> {
     }
     return ListView(
       controller: _scrollController,
-      children: groups.entries.map(
-        (entry) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: ReadableText(
-                text: entry.key,
-                settings: _settings,
-                color: accent,
-                maxLines: 1,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
+      children: groups.entries
+          .map(
+            (entry) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: ReadableText(
+                    text: entry.key,
+                    settings: _settings,
+                    color: accent,
+                    maxLines: 1,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                ...entry.value.map(
+                  (task) => _taskCard(
+                    task,
+                    _tasks.indexOf(task),
+                    surface,
+                    onSurface,
+                    muted,
+                    border,
+                    accent,
+                  ),
+                ),
+              ],
             ),
-            ...entry.value.map(
-              (task) => _taskCard(
-                task,
-                _tasks.indexOf(task),
-                surface,
-                onSurface,
-                muted,
-                border,
-                accent,
-              ),
-            ),
-          ],
-        ),
-      ).toList(),
+          )
+          .toList(),
     );
   }
 
@@ -1533,11 +1871,16 @@ class _TodoScreenState extends State<TodoScreen> {
   }
 
   Widget _emptyMessage(String text, Color muted) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: ReadableText(text: text, settings: _settings, color: muted, maxLines: 6),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: ReadableText(
+        text: text,
+        settings: _settings,
+        color: muted,
+        maxLines: 6,
+      ),
+    ),
+  );
 
   Color _tagColor(String tag) {
     const colors = <String, int>{
